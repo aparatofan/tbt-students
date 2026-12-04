@@ -639,9 +639,12 @@
 		var keys = [];
 
 		rows.forEach( function ( row ) {
+			// A student in several classes is grouped under her home class
+			// only, so she never appears twice; data-class carries all of them
+			// for the search.
 			var key = byLevel
 				? bandOf( rowLevel( row ) )
-				: ( row.getAttribute( 'data-class' ) || '' );
+				: ( row.getAttribute( 'data-class-home' ) || '' );
 
 			if ( ! buckets[ key ] ) {
 				buckets[ key ] = [];
@@ -908,6 +911,7 @@
 		row.setAttribute( 'data-student-id', student.user_id );
 		row.setAttribute( 'data-email', student.email || '' );
 		row.setAttribute( 'data-class', student.class || '' );
+		row.setAttribute( 'data-class-home', student.class_home || '' );
 		row.setAttribute( 'data-level', student.level || '' );
 		row.setAttribute( 'data-level-manual', Number( student.level_manual ) ? '1' : '0' );
 		row.setAttribute( 'data-profile', student.profile || '' );

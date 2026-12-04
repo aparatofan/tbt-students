@@ -377,7 +377,10 @@ class TBT_Students_Frontend {
 	}
 
 	/**
-	 * The title of the Notes class a student belongs to, or '' for none.
+	 * The title of the student's Notes HOME class, or '' for none.
+	 *
+	 * Since Notes 1.27.0 a student can be in several classes;
+	 * get_class_for_student() answers with her home class (her earliest).
 	 *
 	 * @param int $user_id Student user ID.
 	 * @return string
@@ -388,6 +391,33 @@ class TBT_Students_Frontend {
 		}
 		$class = TBT_Notes_DB::get_class_for_student( (int) $user_id );
 		return ( is_array( $class ) && isset( $class['title'] ) ) ? (string) $class['title'] : '';
+	}
+
+	/**
+	 * The titles of every Notes class a student belongs to, home class first.
+	 *
+	 * Uses get_classes_for_student() (Notes 1.27.0+) when it exists, and the
+	 * one class otherwise. Empty with Notes inactive or for a student in no
+	 * class.
+	 *
+	 * @param int $user_id Student user ID.
+	 * @return string[]
+	 */
+	public static function class_titles( $user_id ) {
+		if ( ! self::classes_available() ) {
+			return array();
+		}
+		if ( ! method_exists( 'TBT_Notes_DB', 'get_classes_for_student' ) ) {
+			$title = self::class_title( $user_id );
+			return '' === $title ? array() : array( $title );
+		}
+		$titles = array();
+		foreach ( (array) TBT_Notes_DB::get_classes_for_student( (int) $user_id ) as $class ) {
+			if ( is_array( $class ) && isset( $class['title'] ) && '' !== (string) $class['title'] ) {
+				$titles[] = (string) $class['title'];
+			}
+		}
+		return $titles;
 	}
 
 	/**
@@ -444,14 +474,18 @@ class TBT_Students_Frontend {
 		$has_profile = '' !== $profile;
 		$profile_id  = 'tbtstu-profile-' . (int) $row->user_id;
 
-		// The search matches on the email and the Notes class as well as the
-		// name; the list itself shows neither.
-		$email = isset( $row->email ) ? (string) $row->email : '';
+		// The search matches on the email and the Notes classes as well as the
+		// name; the list itself shows neither. data-class carries every class
+		// (so a search for either finds her), data-class-home only the first,
+		// which is the one the class sort groups her under.
+		$email   = isset( $row->email ) ? (string) $row->email : '';
+		$classes = self::class_titles( $row->user_id );
 		?>
 		<div class="tbtstu-student <?php echo esc_attr( self::colour_class( $row->user_id ) ); ?>"
 			data-student-id="<?php echo esc_attr( (int) $row->user_id ); ?>"
 			data-email="<?php echo esc_attr( $email ); ?>"
-			data-class="<?php echo esc_attr( self::class_title( $row->user_id ) ); ?>"
+			data-class="<?php echo esc_attr( implode( ' · ', $classes ) ); ?>"
+			data-class-home="<?php echo esc_attr( $classes ? $classes[0] : '' ); ?>"
 			data-level="<?php echo esc_attr( $level ); ?>"
 			data-level-manual="<?php echo esc_attr( $levels['level_manual'] ? '1' : '0' ); ?>"
 			<?php foreach ( $levels['skills'] as $key => $value ) : ?>
@@ -516,16 +550,20 @@ class TBT_Students_Frontend {
 	 * @return array
 	 */
 	public static function student_payload( $user_id ) {
-		$user   = get_userdata( (int) $user_id );
-		$levels = TBT_Students_DB::get_levels( $user_id );
+		$user    = get_userdata( (int) $user_id );
+		$levels  = TBT_Students_DB::get_levels( $user_id );
+		$classes = self::class_titles( $user_id );
 
 		return array(
 			'user_id'      => (int) $user_id,
 			'display_name' => $user ? $user->display_name : '',
-			// The search matches on the email and the Notes class as well as
+			// The search matches on the email and the Notes classes as well as
 			// the name, so the row has to carry both — the list shows neither.
+			// class is every class, for the search; class_home the first, for
+			// the class sort.
 			'email'        => $user ? $user->user_email : '',
-			'class'        => self::class_title( $user_id ),
+			'class'        => implode( ' · ', $classes ),
+			'class_home'   => $classes ? $classes[0] : '',
 			'level'        => $levels['level'],
 			'level_manual' => $levels['level_manual'],
 			'skills'       => $levels['skills'],
