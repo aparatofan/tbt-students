@@ -3,8 +3,8 @@
  * The public read API.
  *
  * This is the ONLY supported way for another plugin to ask what level a
- * student is, what their five skill levels are, or what their teacher wrote
- * about them. Nothing else in the suite should touch the table, the option
+ * student is, what their five skill levels are, what their teacher wrote
+ * about them, or what a teacher wrote about one of their TBT Notes classes. Nothing else in the suite should touch the table, the option
  * names, or the internal classes — those are free to change; these signatures
  * are not.
  *
@@ -108,5 +108,36 @@ class TBT_Students {
 		 * @param int    $user_id Student user ID.
 		 */
 		return (string) apply_filters( 'tbt_student_profile', $profile, (int) $user_id );
+	}
+
+	/**
+	 * A TBT Notes class's profile note.
+	 *
+	 * Short free text about the class's context and interests, written by its
+	 * teacher on the students page for other TBT plugins to use when they make
+	 * examples for that class. Contexts and interests only, as for students.
+	 *
+	 * This answers only what was written for the class. Which profile a tool
+	 * should actually use — the class's, else a one-to-one student's own, else
+	 * none — is each consumer's own rule, so a consumer never depends on a
+	 * Students helper beyond this method and get_profile().
+	 *
+	 * @param int $class_id The Notes class ID.
+	 * @return string The profile, or '' when none is written.
+	 */
+	public static function get_class_profile( $class_id ) {
+		$profile = TBT_Students_DB::get_class_profile( $class_id );
+
+		/**
+		 * Filter a class's profile note.
+		 *
+		 * Filtered values are NOT re-validated against the character cap or
+		 * the privacy rule: a filter that returns nonsense is a bug in the
+		 * filter.
+		 *
+		 * @param string $profile  Profile text, or '' when none is written.
+		 * @param int    $class_id Notes class ID.
+		 */
+		return trim( (string) apply_filters( 'tbt_class_profile', $profile, (int) $class_id ) );
 	}
 }

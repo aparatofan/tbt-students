@@ -1,9 +1,12 @@
 # TBT Students
 
+*Shown in the plugin list as **TBT Students and Classes** since 0.5.0; the
+folder, shortcode, text domain and `tbtstu` prefix are unchanged.*
+
 The student profile spine for the TBT suite. A teacher adds an existing
 `customer` account to their student list, sets that student's CEFR level and
-five CEFR skill levels, and writes a short profile note about them for the rest
-of the suite to read.
+five CEFR skill levels, and writes a short profile note about them — and about
+each of their TBT Notes classes — for the rest of the suite to read.
 
 - **WordPress** 6.x, **PHP** 8.0+, Divi theme, self-hosted
 - Pure PHP + vanilla JS. No jQuery, no build tools, no CDN, everything self-hosted.
@@ -235,6 +238,34 @@ that half-worked would imply a guarantee that does not exist.
   cap change has room. The column arrived in schema version `2`; `dbDelta`
   adds it to an existing install without touching existing rows.
 
+## Classes and class profiles (0.5.0)
+
+With TBT Notes active the page has two tabs, **STUDENTS** and **CLASSES**, each
+with its count. Students is open by default; `#classes` in the URL opens
+Classes, and switching tabs writes the hash back. With Notes inactive there are
+no tabs and the page is the Students page as before.
+
+The Classes tab lists exactly the classes the teacher sees in Notes (an
+administrator sees all of them, a teacher her own), A–Z by title, with a search
+over the class title and the members' names (lower-cased, accent-sensitive, as
+on the Students tab) and an **OPEN NOTES** button to the page carrying
+`[tbt_notes_page]` (found by lookup and cached for a day; no page, no button).
+Each card shows the level spread of the members on *your* Students list, who is
+in the class, and which profile AI examples use. **Profile** opens the class
+profile: the same 300-character field, privacy rule and explicit **Save** as a
+student's. Classes are created, renamed and deleted in Notes, never here.
+
+**The rule** Swipe and Notes apply when they make examples for a class:
+
+1. the class profile, when one is written;
+2. otherwise, in a class with exactly one student, that student's own profile;
+3. otherwise none — the examples use general contexts.
+
+So a class profile in a one-to-one class replaces the student's own for that
+class. Who may write a class profile is Notes' own manage-class rule. Class
+profiles live in `{prefix}tbt_student_class_profiles`, one row per class; a
+class deleted in Notes leaves its row behind, harmlessly.
+
 ## Schema versions
 
 `TBTSTU_DB_VERSION` is bumped only when the table definition actually changes,
@@ -245,6 +276,7 @@ never as a side effect of a plugin release.
 | `1` | `user_id`, `teacher_id`, `level`, timestamps |
 | `2` | `profile` |
 | `3` | the five `skill_*` columns and `level_manual` |
+| `4` | the class profiles table, `{prefix}tbt_student_class_profiles` (no backfill) |
 
 The skill columns are `VARCHAR(6) NULL DEFAULT NULL` — NULL is "not assessed",
 the same first-class state `level` and `profile` already use. `level_manual` is
@@ -292,13 +324,23 @@ and for the profile note:
 $profile = TBT_Students::get_profile( $user_id ); // '' if none is written
 ```
 
-and the filters behind them, for supplying or overriding the values from
+and, since 0.5.0, for a Notes class's own profile:
+
+```php
+$profile = TBT_Students::get_class_profile( $class_id ); // trimmed, or ''
+```
+
+That answers only what was written for the class; the class → one student →
+nothing rule above lives in each consumer.
+
+The filters behind them, for supplying or overriding the values from
 elsewhere:
 
 ```php
 apply_filters( 'tbt_student_level',   $level,   $user_id );
 apply_filters( 'tbt_student_skills',  $skills,  $user_id );
 apply_filters( 'tbt_student_profile', $profile, $user_id );
+apply_filters( 'tbt_class_profile',   $profile, $class_id );
 ```
 
 All three return an empty value for a user who is not a listed student, so a

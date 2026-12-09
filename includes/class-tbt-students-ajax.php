@@ -24,6 +24,7 @@ class TBT_Students_Ajax {
 		add_action( 'wp_ajax_tbtstu_set_levels', array( $this, 'set_levels' ) );
 		add_action( 'wp_ajax_tbtstu_set_profile', array( $this, 'set_profile' ) );
 		add_action( 'wp_ajax_tbtstu_remove', array( $this, 'remove' ) );
+		add_action( 'wp_ajax_tbtstu_set_class_profile', array( $this, 'set_class_profile' ) );
 	}
 
 	/**
@@ -278,7 +279,77 @@ class TBT_Students_Ajax {
 			);
 		}
 
-		wp_send_json_success( array( 'profile' => $profile ) );
+		// `ids`: the classes she is the only member of. Their cards' "AI
+		// examples use" line may have just changed, so the client repaints
+		// them. Additive — `profile` is what it always was.
+		wp_send_json_success(
+			array(
+				'profile' => $profile,
+				'ids'     => TBT_Students_Frontend::solo_class_ids_for_student( $student_id ),
+			)
+		);
+	}
+
+	/**
+	 * Save a Notes class's profile note.
+	 *
+	 * Permission is Notes' own: whoever may manage the class in Notes may
+	 * write its profile here. Students owns no class and decides nothing
+	 * about who teaches one.
+	 */
+	public function set_class_profile() {
+		$this->guard();
+
+		$class_id = isset( $_POST['class_id'] ) ? absint( $_POST['class_id'] ) : 0;
+		$profile  = isset( $_POST['profile'] ) ? sanitize_textarea_field( wp_unslash( $_POST['profile'] ) ) : '';
+
+		if ( $class_id <= 0 ) {
+			wp_send_json_error( array( 'message' => __( 'No class was given.', 'tbt-students' ) ), 400 );
+		}
+
+		if ( ! TBT_Students_Frontend::user_can_edit_class( $class_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'You are not allowed to edit that class.', 'tbt-students' ) ), 403 );
+		}
+
+		// Refused rather than truncated, for the reason set_profile() gives.
+		if ( TBT_Students_DB::is_profile_too_long( $profile ) ) {
+			wp_send_json_error(
+				array(
+					'message' => sprintf(
+						/* translators: %d: maximum number of characters. */
+						__( 'A profile can be at most %d characters.', 'tbt-students' ),
+						TBT_Students_DB::PROFILE_MAX
+					),
+					'code'    => 'tbtstu_profile_too_long',
+				),
+				400
+			);
+		}
+
+		$saved = TBT_Students_DB::set_class_profile( $class_id, $profile, get_current_user_id() );
+		if ( is_wp_error( $saved ) ) {
+			wp_send_json_error(
+				array(
+					'message' => $saved->get_error_message(),
+					'code'    => $saved->get_error_code(),
+				),
+				400
+			);
+		}
+
+		// The class's new source, worked out from what is now stored.
+		$members      = class_exists( 'TBT_Notes_DB' ) && method_exists( 'TBT_Notes_DB', 'get_student_ids_for_class' )
+			? array_map( 'intval', (array) TBT_Notes_DB::get_student_ids_for_class( $class_id ) )
+			: array();
+		$solo_profile = 1 === count( $members ) ? TBT_Students::get_profile( $members[0] ) : '';
+		$uses         = TBT_Students_Frontend::uses_for( TBT_Students::get_class_profile( $class_id ), count( $members ), $solo_profile );
+
+		wp_send_json_success(
+			array(
+				'profile' => $saved,
+				'uses'    => $uses,
+			)
+		);
 	}
 
 	/**
