@@ -238,20 +238,26 @@ that half-worked would imply a guarantee that does not exist.
   cap change has room. The column arrived in schema version `2`; `dbDelta`
   adds it to an existing install without touching existing rows.
 
-## Classes and class profiles (0.5.0)
+## Classes and class profiles (0.5.0, groups only since 0.5.1)
 
 With TBT Notes active the page has two tabs, **STUDENTS** and **CLASSES**, each
 with its count. Students is open by default; `#classes` in the URL opens
 Classes, and switching tabs writes the hash back. With Notes inactive there are
 no tabs and the page is the Students page as before.
 
-The Classes tab lists exactly the classes the teacher sees in Notes (an
-administrator sees all of them, a teacher her own), A–Z by title, with a search
+Class profiles are for **groups: classes with two or more students**. A
+one-to-one class already has a profile, its student's own, on the Students tab.
+
+The Classes tab lists the groups among the classes the teacher sees in Notes
+(an administrator sees all of them, a teacher her own) — one-to-one and empty
+classes are not shown, and the CLASSES count counts groups only — A–Z by title, with a search
 over the class title and the members' names (lower-cased, accent-sensitive, as
 on the Students tab) and an **OPEN NOTES** button to the page carrying
 `[tbt_notes_page]` (found by lookup and cached for a day; no page, no button).
 Each card shows the level spread of the members on *your* Students list, who is
-in the class, and which profile AI examples use. **Profile** opens the class
+in the group (`N students · Ola, Piotr, Marta`, at most six first names, then
+`+N`), and which profile AI examples use: **class profile** or **general
+contexts**. **Profile** opens the class
 profile: the same 300-character field, privacy rule and explicit **Save** as a
 student's. Classes are created, renamed and deleted in Notes, never here.
 
@@ -261,8 +267,11 @@ student's. Classes are created, renamed and deleted in Notes, never here.
 2. otherwise, in a class with exactly one student, that student's own profile;
 3. otherwise none — the examples use general contexts.
 
-So a class profile in a one-to-one class replaces the student's own for that
-class. Who may write a class profile is Notes' own manage-class rule. Class
+`TBT_Students::get_class_profile()` returns `''` for any class with fewer than
+two students (or when Notes cannot say), so a one-to-one class always reaches
+step 2, and saving a profile for one is refused (`tbtstu_not_a_group`). A group
+that shrinks to one student keeps its stored profile, unused; if it grows
+again, the profile is back. Who may write a class profile is Notes' own manage-class rule. Class
 profiles live in `{prefix}tbt_student_class_profiles`, one row per class; a
 class deleted in Notes leaves its row behind, harmlessly.
 
@@ -327,7 +336,7 @@ $profile = TBT_Students::get_profile( $user_id ); // '' if none is written
 and, since 0.5.0, for a Notes class's own profile:
 
 ```php
-$profile = TBT_Students::get_class_profile( $class_id ); // trimmed, or ''
+$profile = TBT_Students::get_class_profile( $class_id ); // trimmed, or '' (also for < 2 students)
 ```
 
 That answers only what was written for the class; the class → one student →

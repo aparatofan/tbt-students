@@ -117,16 +117,27 @@ class TBT_Students {
 	 * teacher on the students page for other TBT plugins to use when they make
 	 * examples for that class. Contexts and interests only, as for students.
 	 *
-	 * This answers only what was written for the class. Which profile a tool
-	 * should actually use — the class's, else a one-to-one student's own, else
-	 * none — is each consumer's own rule, so a consumer never depends on a
-	 * Students helper beyond this method and get_profile().
+	 * Class profiles are for GROUPS: classes with two or more students. For
+	 * a class with fewer — a one-to-one class, an empty one — this returns ''
+	 * even when a profile row is stored (a group that shrank keeps its row,
+	 * unused, and gets it back if it grows again). The consumer then falls
+	 * through to the one student's own profile exactly as it always has, so
+	 * the "groups only" rule lives here and Swipe and Notes need no change.
+	 * When TBT Notes is inactive or cannot say how many students a class has,
+	 * this returns '' too.
+	 *
+	 * The '' is decided BEFORE the filter, so the filter sees it and can still
+	 * override it.
 	 *
 	 * @param int $class_id The Notes class ID.
-	 * @return string The profile, or '' when none is written.
+	 * @return string The profile, or '' when none is written or the class is
+	 *                not a group.
 	 */
 	public static function get_class_profile( $class_id ) {
-		$profile = TBT_Students_DB::get_class_profile( $class_id );
+		$count   = TBT_Students_Frontend::class_member_count( $class_id );
+		$profile = ( null !== $count && $count >= TBT_Students_Frontend::GROUP_MIN )
+			? TBT_Students_DB::get_class_profile( $class_id )
+			: '';
 
 		/**
 		 * Filter a class's profile note.
@@ -135,7 +146,8 @@ class TBT_Students {
 		 * the privacy rule: a filter that returns nonsense is a bug in the
 		 * filter.
 		 *
-		 * @param string $profile  Profile text, or '' when none is written.
+		 * @param string $profile  Profile text, or '' when none is written or
+		 *                         the class has fewer than two students.
 		 * @param int    $class_id Notes class ID.
 		 */
 		return trim( (string) apply_filters( 'tbt_class_profile', $profile, (int) $class_id ) );
