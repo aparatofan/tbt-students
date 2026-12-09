@@ -609,8 +609,78 @@
   color: var(--tbtstu-danger);
 }
 
+/* ---------- Tabs: Students | Classes (0.5.0) ----------
+   The look is TBT Test Maker's Learner/Teacher switch (.tbttm-seg in its
+   player.css), copied into this namespace and onto these tokens — no shared
+   class, no dependency on that plugin. A pill track on the tint, the chosen
+   tab solid blue. Each tab is a <button>, pinned for the reason .tbtstu-btn
+   is: the theme sizes and paints bare buttons from its own box. */
+.tbtstu-tabs {
+  display: inline-flex; gap: var(--tbtstu-s1); padding: var(--tbtstu-s1);
+  margin-bottom: var(--tbtstu-s5);
+  background-color: var(--tbtstu-tint);
+  border: 1px solid var(--tbtstu-border);
+  border-radius: var(--tbtstu-r-pill);
+}
+.tbtstu .tbtstu-tab {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: var(--tbtstu-s2);
+  width: auto !important; min-width: 0 !important; height: 32px !important; min-height: 0 !important;
+  margin: 0 !important; padding: 0 var(--tbtstu-s4) !important;
+  border: 0 !important; border-radius: var(--tbtstu-r-pill) !important;
+  background-color: transparent !important; box-shadow: none !important;
+  font-family: var(--tbtstu-body) !important; font-size: 13px !important; font-weight: 600 !important;
+  line-height: 32px !important; letter-spacing: .06em !important; text-transform: uppercase !important;
+  color: var(--tbtstu-muted) !important; white-space: nowrap !important; cursor: pointer;
+  transition: background-color .15s var(--tbtstu-ease), color .15s var(--tbtstu-ease);
+}
+.tbtstu .tbtstu-tab:not([aria-selected="true"]):hover { color: var(--tbtstu-blue-deep) !important; }
+.tbtstu .tbtstu-tab[aria-selected="true"],
+.tbtstu .tbtstu-tab[aria-selected="true"]:hover {
+  background-color: var(--tbtstu-blue) !important; color: #FFFFFF !important;
+}
+.tbtstu .tbtstu-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--tbtstu-periwinkle) !important; }
+/* The count, from the prototype: a small pill beside the label. */
+.tbtstu-tab-count {
+  display: inline-block; padding: 0 var(--tbtstu-s2); border-radius: var(--tbtstu-r-pill);
+  font-size: 12px; font-weight: 700; line-height: 18px; letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--tbtstu-blue-wash); color: var(--tbtstu-blue);
+}
+.tbtstu-tab[aria-selected="true"] .tbtstu-tab-count { background-color: var(--tbtstu-blue-deep); color: #FFFFFF; }
+
+/* ---------- Classes tab (0.5.0) ---------- */
+/* The Classes bar has no dropdown, so its filter group holds the search
+   alone and must not grow: the end line takes the space to the CTA — or,
+   with no Notes page to link to, runs on to the end. */
+.tbtstu-libbar--classes .tbtstu-libbar__filter { flex: 0 0 auto; }
+
+/* The class card is the student row's card. These are its two extra lines. */
+.tbtstu .tbtstu-class-meta { font-size: 14px; color: var(--tbtstu-muted); margin: var(--tbtstu-s1) 0 0 !important; }
+.tbtstu .tbtstu-class-uses {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--tbtstu-muted); margin: 6px 0 0 !important;
+}
+.tbtstu-class-uses b { font-weight: 600; color: var(--tbtstu-ink-deep); }
+/* Which profile the tools use: blue for the class's own, periwinkle for the
+   one student's, grey for none. */
+.tbtstu-class-uses::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background-color: var(--tbtstu-border);
+}
+.tbtstu-class-uses[data-src="class"]::before { background-color: var(--tbtstu-blue); }
+.tbtstu-class-uses[data-src="student"]::before { background-color: var(--tbtstu-periwinkle); }
+
+/* What a one-to-one class falls back to when its own profile is empty. */
+.tbtstu .tbtstu-help--fallback {
+  color: var(--tbtstu-ink-deep); background-color: var(--tbtstu-blue-wash);
+  border-radius: var(--tbtstu-r-sm); padding: var(--tbtstu-s2) var(--tbtstu-s3) !important;
+}
+.tbtstu-help--fallback q { font-style: italic; quotes: "\201C" "\201D"; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 580px) {
+  .tbtstu-tabs { display: flex; width: 100%; }
+  .tbtstu .tbtstu-tab { flex: 1 1 0; }
   .tbtstu-hero { grid-template-columns: 1fr; gap: 16px; padding: 21px 19px; border-radius: 17px; }
   /* Search keeps the line; the sort drops below it at full width. */
   .tbtstu-libbar__filter { flex-wrap: wrap; }

@@ -61,6 +61,16 @@ class TBT_Students_DB {
 		return $wpdb->prefix . 'tbt_students';
 	}
 
+	/**
+	 * The class profiles table: one row per TBT Notes class that has been
+	 * given a profile. Keyed on the Notes class id, which this plugin never
+	 * creates or deletes — classes belong to Notes.
+	 */
+	public static function class_profiles_table() {
+		global $wpdb;
+		return $wpdb->prefix . 'tbt_student_class_profiles';
+	}
+
 	public static function activate() {
 		self::upgrade();
 	}
@@ -153,6 +163,24 @@ class TBT_Students_DB {
   KEY teacher_id (teacher_id)
 ) {$charset_collate};"
 		);
+
+		// A class profile. The class itself lives in TBT Notes; this row only
+		// holds what a teacher wrote about it. `teacher_id` records who last
+		// saved it — it is NOT an ownership rule: who may write here is Notes'
+		// own manage-class decision. `profile` is nullable and VARCHAR(400) for
+		// the reasons the student column is.
+		$class_profiles = self::class_profiles_table();
+		dbDelta(
+			"CREATE TABLE {$class_profiles} (
+  class_id   BIGINT UNSIGNED NOT NULL,
+  teacher_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  profile    VARCHAR(400)    NULL DEFAULT NULL,
+  created_at DATETIME        NOT NULL,
+  updated_at DATETIME        NOT NULL,
+  PRIMARY KEY  (class_id),
+  KEY teacher_id (teacher_id)
+) {$charset_collate};"
+		);
 	}
 
 	/* ------------------------------------------------------------------ *
@@ -206,6 +234,20 @@ class TBT_Students_DB {
 			'C1' => __( 'advanced', 'tbt-students' ),
 			'C2' => __( 'proficient', 'tbt-students' ),
 		);
+	}
+
+	/**
+	 * The band a level sits in: 'B1.5' => 'B1'. '' for anything that is not
+	 * one of the 25 levels.
+	 *
+	 * The PHP twin of bandOf() in frontend.js. Every level string starts with
+	 * its two-character band code, so the band is those two characters.
+	 *
+	 * @param string $level A canonical level.
+	 * @return string
+	 */
+	public static function band_of( $level ) {
+		return self::is_valid_level( $level ) ? substr( $level, 0, 2 ) : '';
 	}
 
 	/**
@@ -505,6 +547,26 @@ class TBT_Students_DB {
 	}
 
 	/**
+	 * The stored profile for a TBT Notes class, or '' when none is written.
+	 *
+	 * '' rather than null for the reason get_profile() gives.
+	 *
+	 * @param int $class_id Notes class ID.
+	 * @return string
+	 */
+	public static function get_class_profile( $class_id ) {
+		global $wpdb;
+		$class_id = (int) $class_id;
+		if ( $class_id <= 0 ) {
+			return '';
+		}
+		$table = self::class_profiles_table();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name.
+		$profile = $wpdb->get_var( $wpdb->prepare( "SELECT profile FROM {$table} WHERE class_id = %d", $class_id ) );
+		return null === $profile ? '' : (string) $profile;
+	}
+
+	/**
 	 * Is this profile longer than the cap?
 	 *
 	 * Characters, not bytes: the whole point of counting with mb_strlen() is
@@ -716,6 +778,80 @@ class TBT_Students_DB {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Set (or clear) a Notes class's profile.
+	 *
+	 * Insert or update in one statement, keyed on the class id. Permission is
+	 * NOT checked here: the caller has already asked Notes whether this user
+	 * may manage the class (TBT_Students_Frontend::user_can_edit_class()).
+	 * The same sanitising, the same cap and the same NULL-for-empty rule as
+	 * set_profile().
+	 *
+	 * @param int         $class_id   Notes class ID.
+	 * @param string|null $profile    The note, or null/'' to clear it.
+	 * @param int         $teacher_id Who is saving it.
+	 * @return string|WP_Error The text now stored ('' when cleared).
+	 */
+	public static function set_class_profile( $class_id, $profile, $teacher_id ) {
+		global $wpdb;
+
+		$class_id   = (int) $class_id;
+		$teacher_id = (int) $teacher_id;
+		if ( $class_id <= 0 ) {
+			return new WP_Error( 'tbtstu_no_class', __( 'No class was given.', 'tbt-students' ) );
+		}
+
+		$profile = ( null === $profile ) ? '' : sanitize_textarea_field( (string) $profile );
+
+		if ( '' !== $profile && self::is_profile_too_long( $profile ) ) {
+			return new WP_Error(
+				'tbtstu_profile_too_long',
+				sprintf(
+					/* translators: %d: maximum number of characters. */
+					__( 'A profile can be at most %d characters.', 'tbt-students' ),
+					self::PROFILE_MAX
+				)
+			);
+		}
+
+		$table = self::class_profiles_table();
+		$now   = current_time( 'mysql' );
+
+		// NULL, not '', for "nothing written". $wpdb->prepare() has no NULL
+		// placeholder, so the value is chosen in SQL rather than bound as ''.
+		if ( '' === $profile ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name.
+			$sql = $wpdb->prepare(
+				"INSERT INTO {$table} (class_id, teacher_id, profile, created_at, updated_at)
+				 VALUES (%d, %d, NULL, %s, %s)
+				 ON DUPLICATE KEY UPDATE teacher_id = VALUES(teacher_id), profile = NULL, updated_at = VALUES(updated_at)",
+				$class_id,
+				$teacher_id,
+				$now,
+				$now
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name.
+			$sql = $wpdb->prepare(
+				"INSERT INTO {$table} (class_id, teacher_id, profile, created_at, updated_at)
+				 VALUES (%d, %d, %s, %s, %s)
+				 ON DUPLICATE KEY UPDATE teacher_id = VALUES(teacher_id), profile = VALUES(profile), updated_at = VALUES(updated_at)",
+				$class_id,
+				$teacher_id,
+				$profile,
+				$now,
+				$now
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared above.
+		if ( false === $wpdb->query( $sql ) ) {
+			return new WP_Error( 'tbtstu_update_failed', __( 'Could not save that profile.', 'tbt-students' ) );
+		}
+
+		return $profile;
 	}
 
 	/**

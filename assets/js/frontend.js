@@ -329,6 +329,8 @@
 		initAddToggle( ui );
 		initSearch( ui );
 		initShortcut( ui );
+		initTabs( app );
+		initClasses( app );
 
 		// Delegated, so rows added after load — and panels built after that —
 		// behave like the rendered ones without a second binding pass.
@@ -472,6 +474,10 @@
 			return;
 		}
 
+		// With the Classes tab there are two search boxes; "/" goes to the one
+		// on the tab that is open, which is the one that is visible.
+		var classFilter = ui.app.querySelector( '[data-role="class-filter"]' );
+
 		document.addEventListener( 'keydown', function ( event ) {
 			if ( '/' !== event.key || event.ctrlKey || event.metaKey || event.altKey ) {
 				return;
@@ -482,12 +488,14 @@
 				return;
 			}
 
-			if ( null === ui.filter.offsetParent ) {
+			var filter = null !== ui.filter.offsetParent ? ui.filter
+				: ( classFilter && null !== classFilter.offsetParent ? classFilter : null );
+			if ( ! filter ) {
 				return;
 			}
 
 			event.preventDefault();
-			ui.filter.focus();
+			filter.focus();
 		} );
 	}
 
@@ -583,6 +591,12 @@
 			ui.empty.hidden = false;
 		} else {
 			ui.empty.hidden = true;
+		}
+
+		// The Students tab's count follows adds and removes.
+		var count = ui.app.querySelector( '[data-role="count-students"]' );
+		if ( count ) {
+			count.textContent = String( rows.length );
 		}
 
 		// An empty list has nothing to search and nothing to sort, so the
@@ -1571,11 +1585,390 @@
 			setProfileMarker( row, saved );
 			paintCount( row );
 			statusLine( row, 'profile-status', i18n.saved );
+
+			// Her one-to-one classes fall back to this profile, so their cards
+			// — and an open class panel's fallback line — follow it.
+			( data.ids || [] ).forEach( function ( id ) {
+				var card = document.querySelector( '.tbtstu-class[data-class-id="' + Number( id ) + '"]' );
+				if ( card ) {
+					card.setAttribute( 'data-solo-profile', saved );
+					paintFallback( card );
+				}
+			} );
+			paintAllUses();
 		} ).catch( function ( err ) {
 			// Nothing is reverted: the teacher's text stays in the field so it
 			// can be corrected and saved again, rather than being thrown away
 			// on their behalf.
 			statusLine( row, 'profile-status', err.message, true );
+		} );
+	}
+
+	/* ------------------------------------------------------------------ *
+	 * Tabs: Students | Classes (0.5.0)
+	 *
+	 * A WAI-ARIA tablist. Both panels are on the page from the first paint;
+	 * switching only toggles `hidden`, so an open panel and a half-typed
+	 * search on the other tab are exactly as they were left. The hash keeps
+	 * the tab, read on load and on hashchange.
+	 * ------------------------------------------------------------------ */
+
+	function initTabs( app ) {
+		var tablist = app.querySelector( '[data-role="tabs"]' );
+		if ( ! tablist ) {
+			return;
+		}
+		var tabs = Array.prototype.slice.call( tablist.querySelectorAll( '[role="tab"]' ) );
+
+		function show( name, focus ) {
+			tabs.forEach( function ( tab ) {
+				var on = tab.getAttribute( 'data-tab' ) === name;
+				tab.setAttribute( 'aria-selected', on ? 'true' : 'false' );
+				tab.tabIndex = on ? 0 : -1;
+				var view = document.getElementById( tab.getAttribute( 'aria-controls' ) );
+				if ( view ) {
+					view.hidden = ! on;
+				}
+				if ( on && focus ) {
+					tab.focus();
+				}
+			} );
+		}
+
+		function select( name, focus ) {
+			show( name, focus );
+			if ( window.history && window.history.replaceState ) {
+				window.history.replaceState( null, '', '#' + name );
+			}
+		}
+
+		function fromHash() {
+			return '#classes' === window.location.hash ? 'classes' : 'students';
+		}
+
+		tablist.addEventListener( 'click', function ( event ) {
+			var tab = event.target.closest( '[role="tab"]' );
+			if ( tab ) {
+				select( tab.getAttribute( 'data-tab' ), false );
+			}
+		} );
+
+		tablist.addEventListener( 'keydown', function ( event ) {
+			var key = event.key;
+			if ( 'ArrowLeft' !== key && 'ArrowRight' !== key && 'Home' !== key && 'End' !== key ) {
+				return;
+			}
+			var current = tabs.indexOf( document.activeElement );
+			if ( -1 === current ) {
+				return;
+			}
+			event.preventDefault();
+			var next = current;
+			if ( 'ArrowLeft' === key ) {
+				next = ( current - 1 + tabs.length ) % tabs.length;
+			} else if ( 'ArrowRight' === key ) {
+				next = ( current + 1 ) % tabs.length;
+			} else if ( 'Home' === key ) {
+				next = 0;
+			} else {
+				next = tabs.length - 1;
+			}
+			select( tabs[ next ].getAttribute( 'data-tab' ), true );
+		} );
+
+		// Only the two hashes this page owns move the tabs: any other anchor
+		// on the page is the theme's business.
+		window.addEventListener( 'hashchange', function () {
+			var hash = window.location.hash;
+			if ( '#classes' === hash || '#students' === hash ) {
+				show( fromHash(), false );
+			}
+		} );
+
+		show( fromHash(), false );
+	}
+
+	/* ------------------------------------------------------------------ *
+	 * The Classes tab (0.5.0)
+	 *
+	 * Cards are rendered by PHP and carry their panel's data, as student rows
+	 * do. The search is the Students search: lower-cased, NOT accent-folded,
+	 * over the class title and its members' names.
+	 * ------------------------------------------------------------------ */
+
+	function initClasses( app ) {
+		var cui = {
+			list: app.querySelector( '[data-role="class-list"]' ),
+			empty: app.querySelector( '[data-role="class-empty"]' ),
+			filter: app.querySelector( '[data-role="class-filter"]' ),
+			filterClear: app.querySelector( '[data-role="class-filter-clear"]' ),
+			libbar: app.querySelector( '[data-role="class-libbar"]' ),
+			libbarFilter: app.querySelector( '[data-role="class-libbar-filter"]' )
+		};
+		if ( ! cui.list ) {
+			return;
+		}
+
+		if ( cui.filter ) {
+			cui.filter.addEventListener( 'input', function () {
+				applyClassView( cui );
+			} );
+			cui.filter.addEventListener( 'keydown', function ( event ) {
+				if ( 'Escape' !== event.key || '' === cui.filter.value ) {
+					return;
+				}
+				event.preventDefault();
+				cui.filter.value = '';
+				applyClassView( cui );
+			} );
+		}
+		if ( cui.filterClear ) {
+			cui.filterClear.addEventListener( 'click', function () {
+				cui.filter.value = '';
+				applyClassView( cui );
+				cui.filter.focus();
+			} );
+		}
+
+		cui.list.addEventListener( 'click', function ( event ) {
+			var profileButton = event.target.closest( '[data-role="profile"]' );
+			if ( profileButton ) {
+				toggleClassProfilePanel( profileButton.closest( '.tbtstu-class' ) );
+				return;
+			}
+			var save = event.target.closest( '[data-role="profile-save"]' );
+			if ( save ) {
+				saveClassProfile( save.closest( '.tbtstu-class' ) );
+			}
+		} );
+
+		cui.list.addEventListener( 'input', function ( event ) {
+			var textarea = event.target.closest( '[data-role="profile-text"]' );
+			if ( textarea ) {
+				paintCount( textarea.closest( '.tbtstu-class' ) );
+			}
+		} );
+
+		applyClassView( cui );
+	}
+
+	function applyClassView( cui ) {
+		var cards = Array.prototype.slice.call( cui.list.querySelectorAll( '.tbtstu-class' ) );
+		var term = cui.filter ? cui.filter.value.trim().toLowerCase() : '';
+		var shown = 0;
+
+		cards.forEach( function ( card ) {
+			var match = '' === term
+				|| nameOf( card ).toLowerCase().indexOf( term ) !== -1
+				|| ( card.getAttribute( 'data-members' ) || '' ).toLowerCase().indexOf( term ) !== -1;
+			card.hidden = ! match;
+			if ( match ) {
+				shown++;
+			}
+		} );
+
+		if ( cui.filterClear ) {
+			cui.filterClear.hidden = ! cui.filter || '' === cui.filter.value;
+		}
+
+		if ( cui.empty ) {
+			if ( ! cards.length ) {
+				cui.empty.textContent = i18n.noClasses;
+				cui.empty.hidden = false;
+			} else if ( ! shown ) {
+				cui.empty.textContent = i18n.noClassMatch;
+				cui.empty.hidden = false;
+			} else {
+				cui.empty.hidden = true;
+			}
+		}
+
+		if ( cui.libbar ) {
+			cui.libbar.classList.toggle( 'is-empty', ! cards.length );
+		}
+		if ( cui.libbarFilter ) {
+			cui.libbarFilter.hidden = ! cards.length;
+		}
+	}
+
+	/**
+	 * Which profile AI examples for this class use: the class's own, else a
+	 * one-to-one student's own, else none. The PHP twin is
+	 * TBT_Students_Frontend::uses_for().
+	 */
+	function usesOf( card ) {
+		if ( ( card.getAttribute( 'data-profile' ) || '' ).trim() ) {
+			return 'class';
+		}
+		if ( '1' === card.getAttribute( 'data-member-count' )
+			&& ( card.getAttribute( 'data-solo-profile' ) || '' ).trim() ) {
+			return 'student';
+		}
+		return 'none';
+	}
+
+	/**
+	 * Repaint a card's "AI examples use:" line from its data attributes.
+	 */
+	function paintUses( card ) {
+		var uses = usesOf( card );
+		card.setAttribute( 'data-uses', uses );
+		var line = card.querySelector( '[data-role="uses"]' );
+		var text = card.querySelector( '[data-role="uses-text"]' );
+		if ( line ) {
+			line.setAttribute( 'data-src', uses );
+		}
+		if ( text ) {
+			if ( 'class' === uses ) {
+				text.textContent = i18n.usesClass;
+			} else if ( 'student' === uses ) {
+				text.textContent = format( i18n.usesStudent, card.getAttribute( 'data-solo-name' ) || '' );
+			} else {
+				text.textContent = i18n.usesNone;
+			}
+		}
+	}
+
+	function paintAllUses() {
+		Array.prototype.forEach.call( document.querySelectorAll( '.tbtstu-class' ), paintUses );
+	}
+
+	function toggleClassProfilePanel( card ) {
+		var existing = card.querySelector( '[data-role="profile-panel"]' );
+		var button = card.querySelector( '[data-role="profile"]' );
+
+		if ( existing ) {
+			existing.remove();
+			button.setAttribute( 'aria-expanded', 'false' );
+			return;
+		}
+
+		card.appendChild( buildClassProfilePanel( card ) );
+		button.setAttribute( 'aria-expanded', 'true' );
+	}
+
+	/**
+	 * The class profile panel: the student panel's box, label and hints, and
+	 * — in a one-to-one class — what the tools fall back to when this is
+	 * empty.
+	 */
+	function buildClassProfilePanel( card ) {
+		var classId = card.getAttribute( 'data-class-id' );
+		var profile = card.getAttribute( 'data-profile' ) || '';
+		var fieldId = 'tbtstu-class-profile-text-' + classId;
+
+		var panel = make( 'div', 'tbtstu-profile', 'profile-panel' );
+		panel.id = 'tbtstu-class-profile-' + classId;
+
+		var label = make( 'label', 'tbtstu-label' );
+		label.setAttribute( 'for', fieldId );
+		label.textContent = i18n.classProfileLabel;
+
+		var textarea = document.createElement( 'textarea' );
+		textarea.className = 'tbtstu-textarea';
+		textarea.id = fieldId;
+		textarea.setAttribute( 'data-role', 'profile-text' );
+		textarea.rows = 3;
+		textarea.maxLength = PROFILE_MAX;
+		textarea.value = profile;
+
+		var hint = make( 'p', 'tbtstu-help' );
+		hint.textContent = i18n.profileHint;
+
+		var use = make( 'p', 'tbtstu-help' );
+		use.textContent = i18n.classProfileUse;
+
+		var fallback = make( 'p', 'tbtstu-help', 'fallback' );
+
+		var foot = make( 'div', 'tbtstu-profile-foot' );
+
+		var count = make( 'span', 'tbtstu-count', 'profile-count' );
+		count.textContent = countLabel( profile.length );
+
+		var save = make( 'button', 'tbtstu-btn', 'profile-save' );
+		save.type = 'button';
+		save.textContent = i18n.save;
+
+		foot.appendChild( count );
+		foot.appendChild( save );
+
+		var status = make( 'p', 'tbtstu-status', 'profile-status' );
+		status.setAttribute( 'aria-live', 'polite' );
+
+		panel.appendChild( label );
+		panel.appendChild( textarea );
+		panel.appendChild( hint );
+		panel.appendChild( use );
+		panel.appendChild( fallback );
+		panel.appendChild( foot );
+		panel.appendChild( status );
+
+		fillFallback( card, fallback );
+
+		return panel;
+	}
+
+	/**
+	 * The fallback line under a one-to-one class's panel. Hidden in a group
+	 * or an empty class, where there is nothing to fall back to.
+	 */
+	function fillFallback( card, element ) {
+		var name = card.getAttribute( 'data-solo-name' ) || '';
+		var soloProfile = ( card.getAttribute( 'data-solo-profile' ) || '' ).trim();
+
+		while ( element.firstChild ) {
+			element.removeChild( element.firstChild );
+		}
+
+		if ( '1' !== card.getAttribute( 'data-member-count' ) ) {
+			element.hidden = true;
+			return;
+		}
+		element.hidden = false;
+
+		if ( soloProfile ) {
+			element.className = 'tbtstu-help tbtstu-help--fallback';
+			element.appendChild( document.createTextNode( format( i18n.fallbackHas, name ) + ' ' ) );
+			var quote = document.createElement( 'q' );
+			quote.textContent = soloProfile;
+			element.appendChild( quote );
+		} else {
+			element.className = 'tbtstu-help';
+			element.textContent = format( i18n.fallbackNone, name );
+		}
+	}
+
+	function paintFallback( card ) {
+		var element = card.querySelector( '[data-role="fallback"]' );
+		if ( element ) {
+			fillFallback( card, element );
+		}
+	}
+
+	function saveClassProfile( card ) {
+		var textarea = card.querySelector( '[data-role="profile-text"]' );
+		if ( ! textarea ) {
+			return;
+		}
+
+		statusLine( card, 'profile-status', i18n.saving );
+
+		post( 'tbtstu_set_class_profile', {
+			class_id: card.getAttribute( 'data-class-id' ),
+			profile: textarea.value
+		} ).then( function ( data ) {
+			var saved = data.profile || '';
+			textarea.value = saved;
+			card.setAttribute( 'data-profile', saved );
+			setProfileMarker( card, saved );
+			paintCount( card );
+			statusLine( card, 'profile-status', i18n.saved );
+			// Every card repaints from the saved values. The server's `uses`
+			// is the same rule over the same values (usesOf() is its twin).
+			paintAllUses();
+		} ).catch( function ( err ) {
+			// The text stays, as it does for a student.
+			statusLine( card, 'profile-status', err.message, true );
 		} );
 	}
 
