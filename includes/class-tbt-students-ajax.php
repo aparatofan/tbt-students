@@ -311,6 +311,21 @@ class TBT_Students_Ajax {
 			wp_send_json_error( array( 'message' => __( 'You are not allowed to edit that class.', 'tbt-students' ) ), 403 );
 		}
 
+		// Class profiles are for groups. A one-to-one class uses its student's
+		// own profile, and get_class_profile() would ignore anything saved for
+		// it — so it is refused here rather than stored to no effect. Null
+		// (Notes cannot say) is refused too.
+		$count = TBT_Students_Frontend::class_member_count( $class_id );
+		if ( null === $count || $count < TBT_Students_Frontend::GROUP_MIN ) {
+			wp_send_json_error(
+				array(
+					'message' => __( 'Class profiles are for groups. A one-to-one class uses the student\'s own profile.', 'tbt-students' ),
+					'code'    => 'tbtstu_not_a_group',
+				),
+				400
+			);
+		}
+
 		// Refused rather than truncated, for the reason set_profile() gives.
 		if ( TBT_Students_DB::is_profile_too_long( $profile ) ) {
 			wp_send_json_error(
@@ -338,11 +353,7 @@ class TBT_Students_Ajax {
 		}
 
 		// The class's new source, worked out from what is now stored.
-		$members      = class_exists( 'TBT_Notes_DB' ) && method_exists( 'TBT_Notes_DB', 'get_student_ids_for_class' )
-			? array_map( 'intval', (array) TBT_Notes_DB::get_student_ids_for_class( $class_id ) )
-			: array();
-		$solo_profile = 1 === count( $members ) ? TBT_Students::get_profile( $members[0] ) : '';
-		$uses         = TBT_Students_Frontend::uses_for( TBT_Students::get_class_profile( $class_id ), count( $members ), $solo_profile );
+		$uses = TBT_Students_Frontend::uses_for( TBT_Students::get_class_profile( $class_id ) );
 
 		wp_send_json_success(
 			array(

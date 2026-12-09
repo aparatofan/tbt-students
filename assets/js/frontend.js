@@ -1585,17 +1585,9 @@
 			setProfileMarker( row, saved );
 			paintCount( row );
 			statusLine( row, 'profile-status', i18n.saved );
-
-			// Her one-to-one classes fall back to this profile, so their cards
-			// — and an open class panel's fallback line — follow it.
-			( data.ids || [] ).forEach( function ( id ) {
-				var card = document.querySelector( '.tbtstu-class[data-class-id="' + Number( id ) + '"]' );
-				if ( card ) {
-					card.setAttribute( 'data-solo-profile', saved );
-					paintFallback( card );
-				}
-			} );
-			paintAllUses();
+			// The response also carries `ids` (her one-to-one classes). Since
+			// 0.5.1 the Classes tab lists groups only, so no card here depends
+			// on a student's profile and the ids are ignored.
 		} ).catch( function ( err ) {
 			// Nothing is reverted: the teacher's text stays in the field so it
 			// can be corrected and saved again, rather than being thrown away
@@ -1792,19 +1784,12 @@
 	}
 
 	/**
-	 * Which profile AI examples for this class use: the class's own, else a
-	 * one-to-one student's own, else none. The PHP twin is
+	 * What AI examples for this group use: its class profile, else general
+	 * contexts — a group has no one student to fall back to. The PHP twin is
 	 * TBT_Students_Frontend::uses_for().
 	 */
 	function usesOf( card ) {
-		if ( ( card.getAttribute( 'data-profile' ) || '' ).trim() ) {
-			return 'class';
-		}
-		if ( '1' === card.getAttribute( 'data-member-count' )
-			&& ( card.getAttribute( 'data-solo-profile' ) || '' ).trim() ) {
-			return 'student';
-		}
-		return 'none';
+		return ( card.getAttribute( 'data-profile' ) || '' ).trim() ? 'class' : 'none';
 	}
 
 	/**
@@ -1819,13 +1804,7 @@
 			line.setAttribute( 'data-src', uses );
 		}
 		if ( text ) {
-			if ( 'class' === uses ) {
-				text.textContent = i18n.usesClass;
-			} else if ( 'student' === uses ) {
-				text.textContent = format( i18n.usesStudent, card.getAttribute( 'data-solo-name' ) || '' );
-			} else {
-				text.textContent = i18n.usesNone;
-			}
+			text.textContent = 'class' === uses ? i18n.usesClass : i18n.usesNone;
 		}
 	}
 
@@ -1848,9 +1827,7 @@
 	}
 
 	/**
-	 * The class profile panel: the student panel's box, label and hints, and
-	 * — in a one-to-one class — what the tools fall back to when this is
-	 * empty.
+	 * The class profile panel: the student panel's box, label and hints.
 	 */
 	function buildClassProfilePanel( card ) {
 		var classId = card.getAttribute( 'data-class-id' );
@@ -1878,8 +1855,6 @@
 		var use = make( 'p', 'tbtstu-help' );
 		use.textContent = i18n.classProfileUse;
 
-		var fallback = make( 'p', 'tbtstu-help', 'fallback' );
-
 		var foot = make( 'div', 'tbtstu-profile-foot' );
 
 		var count = make( 'span', 'tbtstu-count', 'profile-count' );
@@ -1899,50 +1874,10 @@
 		panel.appendChild( textarea );
 		panel.appendChild( hint );
 		panel.appendChild( use );
-		panel.appendChild( fallback );
 		panel.appendChild( foot );
 		panel.appendChild( status );
 
-		fillFallback( card, fallback );
-
 		return panel;
-	}
-
-	/**
-	 * The fallback line under a one-to-one class's panel. Hidden in a group
-	 * or an empty class, where there is nothing to fall back to.
-	 */
-	function fillFallback( card, element ) {
-		var name = card.getAttribute( 'data-solo-name' ) || '';
-		var soloProfile = ( card.getAttribute( 'data-solo-profile' ) || '' ).trim();
-
-		while ( element.firstChild ) {
-			element.removeChild( element.firstChild );
-		}
-
-		if ( '1' !== card.getAttribute( 'data-member-count' ) ) {
-			element.hidden = true;
-			return;
-		}
-		element.hidden = false;
-
-		if ( soloProfile ) {
-			element.className = 'tbtstu-help tbtstu-help--fallback';
-			element.appendChild( document.createTextNode( format( i18n.fallbackHas, name ) + ' ' ) );
-			var quote = document.createElement( 'q' );
-			quote.textContent = soloProfile;
-			element.appendChild( quote );
-		} else {
-			element.className = 'tbtstu-help';
-			element.textContent = format( i18n.fallbackNone, name );
-		}
-	}
-
-	function paintFallback( card ) {
-		var element = card.querySelector( '[data-role="fallback"]' );
-		if ( element ) {
-			fillFallback( card, element );
-		}
 	}
 
 	function saveClassProfile( card ) {

@@ -19,6 +19,13 @@ class TBT_Students_Frontend {
 	const SHORTCODE = 'tbt_students';
 
 	/**
+	 * The fewest students a class needs to be a group, and so to be listed on
+	 * the Classes tab and to have a class profile. A one-to-one class uses its
+	 * student's own profile instead.
+	 */
+	const GROUP_MIN = 2;
+
+	/**
 	 * Assets are queued once per request whichever path gets there first.
 	 */
 	private static $enqueued = false;
@@ -102,7 +109,7 @@ class TBT_Students_Frontend {
 					'profile'        => __( 'Profile', 'tbt-students' ),
 					'profileLabel'   => __( 'Student profile', 'tbt-students' ),
 					'profileHint'    => __( 'Interests and context only. No names, no religion, health, ethnicity or politics.', 'tbt-students' ),
-					'profileUse'     => __( 'Used for this student\'s one-to-one class, unless that class has its own profile.', 'tbt-students' ),
+					'profileUse'     => __( 'Used when a tool makes examples for a one-to-one class.', 'tbt-students' ),
 					'profileSet'     => __( 'This student has a profile', 'tbt-students' ),
 					/* translators: 1: characters used, 2: maximum characters. */
 					'profileCount'   => __( '%1$d / %2$d', 'tbt-students' ),
@@ -158,23 +165,14 @@ class TBT_Students_Frontend {
 					'tabClasses'        => __( 'Classes', 'tbt-students' ),
 					'classProfileLabel' => __( 'Class profile', 'tbt-students' ),
 					'classProfileUse'   => __( 'Used when Swipe and Notes make examples for this class.', 'tbt-students' ),
-					/* translators: %s: the one student's first name. */
-					'fallbackHas'       => __( 'Empty here? Tools use %s\'s own profile:', 'tbt-students' ),
-					/* translators: %s: the one student's first name. */
-					'fallbackNone'      => __( 'Empty here? Tools use %s\'s own profile. It isn\'t written yet either.', 'tbt-students' ),
 					'usesLabel'         => __( 'AI examples use:', 'tbt-students' ),
 					'usesClass'         => __( 'class profile', 'tbt-students' ),
-					/* translators: %s: the one student's first name. */
-					'usesStudent'       => __( '%s\'s profile', 'tbt-students' ),
 					'usesNone'          => __( 'general contexts', 'tbt-students' ),
-					/* translators: %s: the one student's full name. */
-					'oneToOne'          => __( 'One-to-one · %s', 'tbt-students' ),
 					/* translators: %d: number of students in the class. */
 					'nStudents'         => __( '%d students', 'tbt-students' ),
-					'noStudentsYet'     => __( 'No students yet', 'tbt-students' ),
 					'searchClasses'     => __( 'Search by class or student', 'tbt-students' ),
 					'noClassMatch'      => __( 'No classes match.', 'tbt-students' ),
-					'noClasses'         => __( 'No classes yet. Create one in Notes.', 'tbt-students' ),
+					'noClasses'         => __( 'No groups yet. A class appears here once it has two or more students.', 'tbt-students' ),
 					'openNotes'         => __( 'Open Notes', 'tbt-students' ),
 				),
 			)
@@ -507,7 +505,11 @@ class TBT_Students_Frontend {
 	}
 
 	/**
-	 * The classes this teacher sees in Notes' own class list, A–Z by title.
+	 * The GROUPS this teacher sees in Notes' own class list, A–Z by title.
+	 *
+	 * Only classes with GROUP_MIN or more students are kept — one-to-one and
+	 * empty classes use a student's own profile and have no business here.
+	 * The filter runs before the sort and before the tab's count is taken.
 	 *
 	 * Notes' rule, asked of Notes: TBT_Notes_Roster::classes_for_user() is the
 	 * function behind the Notes class list (an administrator sees every class,
@@ -538,11 +540,15 @@ class TBT_Students_Frontend {
 				if ( ! is_array( $row ) || empty( $row['id'] ) ) {
 					continue;
 				}
+				$student_ids = array_map( 'intval', (array) TBT_Notes_DB::get_student_ids_for_class( (int) $row['id'] ) );
+				if ( count( $student_ids ) < self::GROUP_MIN ) {
+					continue;
+				}
 				$classes[] = array(
 					'id'          => (int) $row['id'],
 					'title'       => isset( $row['title'] ) ? (string) $row['title'] : '',
 					'teacher_id'  => isset( $row['teacher_id'] ) ? (int) $row['teacher_id'] : 0,
-					'student_ids' => array_map( 'intval', (array) TBT_Notes_DB::get_student_ids_for_class( (int) $row['id'] ) ),
+					'student_ids' => $student_ids,
 				);
 			}
 		} catch ( \Throwable $e ) {
@@ -557,6 +563,29 @@ class TBT_Students_Frontend {
 		);
 
 		return $classes;
+	}
+
+	/**
+	 * How many students a Notes class has, or null when Notes cannot say.
+	 *
+	 * The one member count behind the groups rule: the Classes list, its
+	 * badge, get_class_profile() and the save's refusal all go by the raw ids
+	 * Notes returns, so a class can never be listed here and then refused, or
+	 * saved here and then ignored. One indexed query on Notes' side.
+	 *
+	 * @param int $class_id Notes class ID.
+	 * @return int|null
+	 */
+	public static function class_member_count( $class_id ) {
+		$class_id = (int) $class_id;
+		if ( $class_id <= 0 || ! class_exists( 'TBT_Notes_DB' ) || ! method_exists( 'TBT_Notes_DB', 'get_student_ids_for_class' ) ) {
+			return null;
+		}
+		try {
+			return count( (array) TBT_Notes_DB::get_student_ids_for_class( $class_id ) );
+		} catch ( \Throwable $e ) {
+			return null;
+		}
 	}
 
 	/**
@@ -596,8 +625,9 @@ class TBT_Students_Frontend {
 	/**
 	 * The ids of the classes a student is the only member of.
 	 *
-	 * After her profile is saved on the Students tab, these are the class
-	 * cards whose "AI examples use" line may have changed.
+	 * Returned by tbtstu_set_profile as `ids`. Since 0.5.1 the Classes tab
+	 * lists groups only and the client ignores them; the field stays so the
+	 * response shape does not change under anyone.
 	 *
 	 * @param int $user_id Student user ID.
 	 * @return int[]
@@ -633,28 +663,15 @@ class TBT_Students_Frontend {
 	}
 
 	/**
-	 * Which profile AI examples for a class use. The consumers' rule, written
-	 * down once more here so the card can say it:
-	 *
-	 * 1. the class profile, when one is written;
-	 * 2. otherwise, in a class with exactly one student, her own profile;
-	 * 3. otherwise none — the examples use general contexts.
-	 *
-	 * Transcribed in usesOf() in frontend.js.
+	 * What a group card's "AI examples use" line says: the class profile when
+	 * one is written, general contexts otherwise. A group has no one student
+	 * to fall back to. Transcribed in usesOf() in frontend.js.
 	 *
 	 * @param string $class_profile The class's own profile.
-	 * @param int    $member_count  Students in the class.
-	 * @param string $solo_profile  The one student's profile, '' otherwise.
-	 * @return string 'class', 'student' or 'none'.
+	 * @return string 'class' or 'none'.
 	 */
-	public static function uses_for( $class_profile, $member_count, $solo_profile ) {
-		if ( '' !== trim( (string) $class_profile ) ) {
-			return 'class';
-		}
-		if ( 1 === (int) $member_count && '' !== trim( (string) $solo_profile ) ) {
-			return 'student';
-		}
-		return 'none';
+	public static function uses_for( $class_profile ) {
+		return '' !== trim( (string) $class_profile ) ? 'class' : 'none';
 	}
 
 	/**
@@ -689,9 +706,7 @@ class TBT_Students_Frontend {
 	 * Everything a class card and its profile panel need.
 	 *
 	 * Only students on this teacher's own Students list contribute a level;
-	 * anyone else counts as a member with no level. The one-to-one student's
-	 * profile, though, is read through the public API whoever teaches her:
-	 * that is what Swipe and Notes will use, and the card says what they do.
+	 * anyone else counts as a member with no level.
 	 *
 	 * @param array $class   One entry from classes_for_current_teacher().
 	 * @param array $my_rows user_id => row from for_teacher().
@@ -722,20 +737,15 @@ class TBT_Students_Frontend {
 			}
 		}
 
-		$profile      = TBT_Students::get_class_profile( (int) $class['id'] );
-		$solo         = 1 === count( $members ) ? $members[0] : null;
-		$solo_profile = $solo ? trim( TBT_Students::get_profile( $solo['id'] ) ) : '';
+		$profile = TBT_Students::get_class_profile( (int) $class['id'] );
 
 		return array(
-			'id'              => (int) $class['id'],
-			'title'           => (string) $class['title'],
-			'profile'         => $profile,
-			'members'         => $members,
-			'band_spread'     => self::band_spread( $levels ),
-			'solo_student_id' => $solo ? (int) $solo['id'] : 0,
-			'solo_name'       => $solo ? $solo['first_name'] : '',
-			'solo_profile'    => $solo_profile,
-			'uses'            => self::uses_for( $profile, count( $members ), $solo_profile ),
+			'id'          => (int) $class['id'],
+			'title'       => (string) $class['title'],
+			'profile'     => $profile,
+			'members'     => $members,
+			'band_spread' => self::band_spread( $levels ),
+			'uses'        => self::uses_for( $profile ),
 		);
 	}
 
@@ -861,7 +871,7 @@ class TBT_Students_Frontend {
 		</div>
 
 		<div class="tbtstu-empty" data-role="class-empty"<?php echo $is_empty ? '' : ' hidden'; ?>>
-			<?php esc_html_e( 'No classes yet. Create one in Notes.', 'tbt-students' ); ?>
+			<?php esc_html_e( 'No groups yet. A class appears here once it has two or more students.', 'tbt-students' ); ?>
 		</div>
 		<?php
 	}
@@ -874,13 +884,6 @@ class TBT_Students_Frontend {
 	 */
 	public static function members_line( array $members ) {
 		$count = count( $members );
-		if ( 0 === $count ) {
-			return __( 'No students yet', 'tbt-students' );
-		}
-		if ( 1 === $count ) {
-			/* translators: %s: the one student's full name. */
-			return sprintf( __( 'One-to-one · %s', 'tbt-students' ), $members[0]['name'] );
-		}
 		$shown = array_slice( wp_list_pluck( $members, 'first_name' ), 0, 6 );
 		$names = implode( ', ', $shown );
 		if ( $count > 6 ) {
@@ -893,17 +896,12 @@ class TBT_Students_Frontend {
 	/**
 	 * What the "AI examples use:" line names.
 	 *
-	 * @param string $uses      'class', 'student' or 'none'.
-	 * @param string $solo_name The one student's first name.
+	 * @param string $uses 'class' or 'none'.
 	 * @return string Plain text, unescaped.
 	 */
-	public static function uses_text( $uses, $solo_name ) {
+	public static function uses_text( $uses ) {
 		if ( 'class' === $uses ) {
 			return __( 'class profile', 'tbt-students' );
-		}
-		if ( 'student' === $uses ) {
-			/* translators: %s: the one student's first name. */
-			return sprintf( __( '%s\'s profile', 'tbt-students' ), $solo_name );
 		}
 		return __( 'general contexts', 'tbt-students' );
 	}
@@ -923,10 +921,6 @@ class TBT_Students_Frontend {
 			data-class-id="<?php echo esc_attr( (string) $class['id'] ); ?>"
 			data-members="<?php echo esc_attr( implode( ' · ', wp_list_pluck( $class['members'], 'name' ) ) ); ?>"
 			data-profile="<?php echo esc_attr( $class['profile'] ); ?>"
-			data-member-count="<?php echo esc_attr( (string) count( $class['members'] ) ); ?>"
-			data-solo-student-id="<?php echo esc_attr( (string) $class['solo_student_id'] ); ?>"
-			data-solo-name="<?php echo esc_attr( $class['solo_name'] ); ?>"
-			data-solo-profile="<?php echo esc_attr( $class['solo_profile'] ); ?>"
 			data-uses="<?php echo esc_attr( $class['uses'] ); ?>">
 			<div class="tbtstu-student-main">
 				<div class="tbtstu-student-body">
@@ -937,7 +931,7 @@ class TBT_Students_Frontend {
 					<p class="tbtstu-class-meta"><?php echo esc_html( self::members_line( $class['members'] ) ); ?></p>
 					<p class="tbtstu-class-uses" data-role="uses" data-src="<?php echo esc_attr( $class['uses'] ); ?>">
 						<?php esc_html_e( 'AI examples use:', 'tbt-students' ); ?>
-						<b data-role="uses-text"><?php echo esc_html( self::uses_text( $class['uses'], $class['solo_name'] ) ); ?></b>
+						<b data-role="uses-text"><?php echo esc_html( self::uses_text( $class['uses'] ) ); ?></b>
 					</p>
 				</div>
 				<div class="tbtstu-student-actions">

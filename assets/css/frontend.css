@@ -661,21 +661,12 @@
   font-size: 13px; color: var(--tbtstu-muted); margin: 6px 0 0 !important;
 }
 .tbtstu-class-uses b { font-weight: 600; color: var(--tbtstu-ink-deep); }
-/* Which profile the tools use: blue for the class's own, periwinkle for the
-   one student's, grey for none. */
+/* Which profile the tools use: blue for the class's own, grey for none. */
 .tbtstu-class-uses::before {
   content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
   background-color: var(--tbtstu-border);
 }
 .tbtstu-class-uses[data-src="class"]::before { background-color: var(--tbtstu-blue); }
-.tbtstu-class-uses[data-src="student"]::before { background-color: var(--tbtstu-periwinkle); }
-
-/* What a one-to-one class falls back to when its own profile is empty. */
-.tbtstu .tbtstu-help--fallback {
-  color: var(--tbtstu-ink-deep); background-color: var(--tbtstu-blue-wash);
-  border-radius: var(--tbtstu-r-sm); padding: var(--tbtstu-s2) var(--tbtstu-s3) !important;
-}
-.tbtstu-help--fallback q { font-style: italic; quotes: "\201C" "\201D"; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 580px) {
